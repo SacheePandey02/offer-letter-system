@@ -1,58 +1,38 @@
-// ================= CREATE OFFER =================
-function createOffer() {
-  const name = document.getElementById("name").value;
-  const email = document.getElementById("email").value;
-  const position = document.getElementById("position").value;
-  const salary = Number(document.getElementById("salary").value);
+const name = document.getElementById("name");
+const email = document.getElementById("candidateEmail"); // ✅ FIX
+const position = document.getElementById("position");
+const salary = document.getElementById("salary");
+const file = document.getElementById("file");
+const msg = document.getElementById("msg");
 
-  const data = { name, email, position, salary };
+async function createOffer() {
+  msg.innerText = "Processing...";
 
-  fetch("/create-offer", {
+  const formData = new FormData();
+
+  if (file.files.length > 0) {
+    formData.append("file", file.files[0]);
+  } else {
+    formData.append("name", name.value);
+    formData.append("email", email.value);
+    formData.append("position", position.value);
+    formData.append("salary", salary.value);
+  }
+
+  const res = await fetch("/create-offer", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data)
-  })
-    .then(res => res.json())
-    .then(result => {
-      document.getElementById("msg").innerText = result.message || "Offer sent";
-    })
-    .catch(err => {
-      console.error(err);
-      document.getElementById("msg").innerText = "Something went wrong ❌";
-    });
-}
-
-// ================= HR DASHBOARD =================
-fetch("/hr-dashboard")
-  .then(res => res.json())
-  .then(data => {
-    const tableBody = document.querySelector("#offerTable tbody");
-    tableBody.innerHTML = ""; // clear old rows
-
-    data.forEach(offer => {
-      const row = document.createElement("tr");
-
-      row.innerHTML = `
-        <td>${offer.candidate_name}</td>
-        <td>${offer.email}</td>
-        <td>${offer.position}</td>
-        <td>₹${offer.salary}</td>
-       <td>
-  <span class="status ${offer.status || "PENDING"}">
-    ${offer.status || "PENDING"}
-  </span>
-</td>
-
-        <td>
-          <a href="/offer-letter/${offer.token}" target="_blank">
-            View
-          </a>
-        </td>
-      `;
-
-      tableBody.appendChild(row);
-    });
-  })
-  .catch(err => {
-    console.error("Dashboard Error:", err);
+    credentials: "include",
+    body: formData,
   });
+
+  const data = await res.json();
+  msg.innerText = data.message;
+
+  if (res.ok) {
+    name.value = "";
+    email.value = "";
+    position.value = "";
+    salary.value = "";
+    file.value = "";
+  }
+}

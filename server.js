@@ -1,247 +1,204 @@
-// ================= IMPORTS =================
-
-require("dotenv").config(); 
+const multer = require("multer");
+const upload = multer();
+require("dotenv").config();
 const express = require("express");
-const mysql = require("mysql2");
+const mysql = require("mysql2/promise");
 const nodemailer = require("nodemailer");
+const session = require("express-session");
 const { v4: uuidv4 } = require("uuid");
+const bcrypt = require("bcryptjs");
+const path = require("path");
 
-// ================= APP SETUP =================
+const generateOfferPDF = require("./utils/pdfGenerator");
+
 const app = express();
 app.use(express.json());
-app.use(express.static("public"));
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static(path.join(__dirname, "public")));
 
-// ================= EMAIL CONFIG =================
+// ================= SESSION =================
+app.use(
+  session({
+    secret: "hr-secret-key",
+    resave: false,
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: "lax" },
+  })
+);
+
+// ================= DATABASE =================
+const db = mysql.createPool({
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+});
+
+(async () => {
+  try {
+    await db.query("SELECT 1");
+    console.log("✅ Database connected successfully");
+  } catch (err) {
+    console.error("❌ Database connection failed:", err.message);
+    process.exit(1);
+  }
+})();
+
+// ================= EMAIL =================
 const transporter = nodemailer.createTransport({
-  service: "gmail",
- auth: {
-  user: process.env.EMAIL_USER,
-  pass: process.env.EMAIL_PASS
+  host: "smtp.gmail.com",
+  port: 587,
+  secure: false,
+  auth: {
+    user: process.env.EMAIL_USER,
+    pass: process.env.EMAIL_PASS,
+  },
+});
+
+transporter.verify((err) => {
+  if (err) console.log("❌ Mail server error:", err);
+  else console.log("✅ Mail server ready");
+});
+
+// ================= AUTH =================
+function isHR(req, res, next) {
+  if (req.session.hrLoggedIn) next();
+  else res.status(401).json({ message: "Unauthorized" });
 }
 
-});  
+// ================= ROUTES =================
+app.get("/", (req, res) =>
+  res.sendFile(path.join(__dirname, "public/login.html"))
+);
 
-// ================= DATABASE CONFIG =================
-const db = mysql.createConnection({
-host: process.env.DB_HOST,
-user: process.env.DB_USER,
-password: process.env.DB_PASSWORD,
-database: process.env.DB_NAME
+app.post("/hr-login", async (req, res) => {
+  const { email, password } = req.body;
+  const [rows] = await db.execute(
+    "SELECT * FROM hr_users WHERE email=?",
+    [email]
+  );
 
+  if (!rows.length) return res.status(401).json({ message: "Invalid email" });
+
+  const ok = await bcrypt.compare(password, rows[0].password);
+  if (!ok) return res.status(401).json({ message: "Invalid password" });
+
+  req.session.hrLoggedIn = true;
+  res.json({ message: "Login success" });
 });
 
-// ================= DB CONNECT =================
-db.connect((err) => {
-  if (err) {
-    console.log("Database connection failed ❌", err);
-  } else {
-    console.log("Database connected successfully ✅");
-  }
-});
-
-// ================= TEST API =================
-app.get("/", (req, res) => {
-  res.send("HR Offer Letter System Running 🚀");
+app.get("/logout", (req, res) => {
+  req.session.destroy(() => res.redirect("/login.html"));
 });
 
 // ================= CREATE OFFER =================
-app.post("/create-offer", (req, res) => {
-  const { name, email, position, salary } = req.body;
-  const token = uuidv4();
+app.post("/create-offer", isHR, upload.none(), async (req, res) => {
+  try {
+    const { name, email, position, salary } = req.body;
 
-  const sql = `
-    INSERT INTO offers (candidate_name, email, position, salary, token)
-    VALUES (?, ?, ?, ?, ?)
-  `;
-
-  db.query(sql, [name, email, position, salary, token], (err) => {
-    if (err) {
-      console.error("DB Insert Error:", err);
-      return res.status(500).json({ error: "DB Error" });
+    if (!name || !email || !position || !salary) {
+      return res.status(400).json({ message: "All fields required" });
     }
 
-    const acceptLink = `http://localhost:3000/accept/${token}`;
-    const rejectLink = `http://localhost:3000/reject/${token}`;
+    const token = uuidv4();
+    const offerLink = `${process.env.HOST_URL}/offer.html?token=${token}`;
 
-    const mailOptions = {
-      from: "sacheepandey02@gmail.com",
+    const pdfPath = await generateOfferPDF({ name, position, salary });
+
+    await transporter.sendMail({
+      from: `"TYROADS HR" <${process.env.EMAIL_USER}>`,
       to: email,
-      cc: "sacheepandey02@gmail.com",
-      subject: "Offer Letter – Automobile Division",
+      subject: "Offer Letter - TYROADS",
       html: `
-        <div style="font-family: Arial, sans-serif; line-height: 1.6;">
-          <h2 style="text-align:center;">OFFER LETTER</h2>
+        <p>Dear ${name},</p>
+        <p>Please find your offer letter attached.</p>
+        <p>To accept or reject your offer, click below:</p>
 
-          <p>Date: ${new Date().toLocaleDateString()}</p>
+        <a href="${offerLink}"
+          style="display:inline-block;padding:12px 18px;
+          background:#2563eb;color:white;
+          text-decoration:none;border-radius:6px;">
+          View Offer
+        </a>
 
-          <p>Dear <b>${name}</b>,</p>
-
-          <p>
-            We are pleased to offer you the position of 
-            <b>${position}</b> with our Automobile Division.
-          </p>
-
-          <p>
-            Your monthly stipend/salary will be <b>₹${salary}</b>.
-          </p>
-
-          <p>
-            This offer is subject to company policies and successful
-            completion of verification formalities.
-          </p>
-
-          <p>Please confirm your acceptance:</p>
-
-          <p>
-            <a href="${acceptLink}" style="color:green;">Accept Offer</a> |
-            <a href="${rejectLink}" style="color:red;">Reject Offer</a>
-          </p>
-
-          <p>We look forward to working with you.</p>
-
-          <p>
-            Warm Regards,<br>
-            <b>HR Department</b><br>
-            Automobile Division
-          </p>
-        </div>
-      `
-    };
-
-    transporter.sendMail(mailOptions, (error) => {
-      if (error) {
-        console.error("Email Error:", error);
-        return res.status(500).json({ error: "Email failed" });
-      }
-
-      res.json({ message: "Offer sent successfully ✅" });
+        <p><br>Regards,<br>TYROADS HR</p>
+      `,
+      attachments: [
+        {
+          filename: "OfferLetter.pdf",
+          path: pdfPath,
+        },
+      ],
     });
-  });
+
+    await db.execute(
+      `INSERT INTO offers 
+      (candidate_name,email,position,salary,token,status)
+      VALUES (?,?,?,?,?,'PENDING')`,
+      [name, email, position, salary, token]
+    );
+
+    res.json({ message: "Offer sent successfully ✅" });
+  } catch (err) {
+    console.error("❌ OFFER ERROR:", err);
+    res.status(500).json({ message: "Offer failed" });
+  }
 });
 
-// ================= ACCEPT OFFER =================
-app.get("/accept/:token", (req, res) => {
-  const token = req.params.token;
+// ================= DASHBOARD =================
+app.get("/hr-dashboard", isHR, async (req, res) => {
+  const [rows] = await db.execute("SELECT * FROM offers ORDER BY id DESC");
+  res.json(rows);
+});
 
-  db.query(
-    "UPDATE offers SET status='ACCEPTED' WHERE token=?",
-    [token],
-    () => {
-      res.send("Offer Accepted Successfully ✅");
-    }
+// ================= OFFER DETAILS =================
+app.get("/offer-details", async (req, res) => {
+  const { token } = req.query;
+
+  const [rows] = await db.execute(
+    `SELECT candidate_name, position, salary, status 
+     FROM offers WHERE token=?`,
+    [token]
   );
+
+  if (!rows.length) {
+    return res.json({ success: false, message: "Invalid link" });
+  }
+
+  res.json({ success: true, offer: rows[0] });
 });
 
-// ================= REJECT OFFER =================
-app.get("/reject/:token", (req, res) => {
-  const token = req.params.token;
+// ================= OFFER ACTION =================
+app.post("/offer-action", async (req, res) => {
+  try {
+    const { token, status } = req.body;
 
-  db.query(
-    "UPDATE offers SET status='REJECTED' WHERE token=?",
-    [token],
-    () => {
-      res.send("Offer Rejected ❌");
-    }
-  );
-});
-
-// ================= OFFER STATUS =================
-app.get("/offer-status/:email", (req, res) => {
-  const email = req.params.email;
-
-  db.query(
-    "SELECT candidate_name, position, status FROM offers WHERE email=?",
-    [email],
-    (err, result) => {
-      if (err) {
-        console.error("DB Fetch Error:", err);
-        return res.status(500).json({ error: "DB Error" });
-      }
-
-      if (result.length === 0) {
-        return res.json({ message: "No offer found" });
-      }
-
-      res.json(result[0]);
-    }
-  );
-});
-
-// ================= HR DASHBOARD =================
-app.get("/hr-dashboard", (req, res) => {
-  const sql = `
-    SELECT 
-      candidate_name,
-      email,
-      position,
-      salary,
-      status,
-      token,
-      created_at
-    FROM offers
-    ORDER BY created_at DESC
-  `;
-
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error("Dashboard Error:", err);
-      return res.status(500).json({ error: "DB Error" });
+    if (!token || !["ACCEPTED", "REJECTED"].includes(status)) {
+      return res.status(400).json({ message: "Invalid request" });
     }
 
-    res.json(results);
-  });
-});
-// ================= OFFER LETTER VIEW =================
-app.get("/offer-letter/:token", (req, res) => {
-  const token = req.params.token;
+    const [result] = await db.execute(
+      `UPDATE offers 
+       SET status=?, token=NULL 
+       WHERE token=? AND status='PENDING'`,
+      [status, token]
+    );
 
-  db.query(
-    "SELECT * FROM offers WHERE token=?",
-    [token],
-    (err, result) => {
-      if (err || result.length === 0) {
-        return res.send("Offer not found");
-      }
-
-      const offer = result[0];
-
-      res.send(`
-        <h2>Offer Letter</h2>
-        <p><b>Name:</b> ${offer.candidate_name}</p>
-        <p><b>Email:</b> ${offer.email}</p>
-        <p><b>Position:</b> ${offer.position}</p>
-        <p><b>Salary:</b> ₹${offer.salary}</p>
-        <p><b>Status:</b> ${offer.status}</p>
-        <br>
-        <p>Issued by HR Department</p>
-      `);
+    if (result.affectedRows === 0) {
+      return res
+        .status(400)
+        .json({ message: "Offer already responded or invalid" });
     }
-  );
+
+    res.json({ message: `Offer ${status} successfully` });
+  } catch (err) {
+    console.error("❌ OFFER ACTION ERROR:", err);
+    res.status(500).json({ message: "Server error" });
+  }
 });
 
+// ================= START =================
+app.listen(process.env.PORT, () =>
+  console.log(`🚀 Server running on ${process.env.HOST_URL}`)
+);
 
-// ================= HR LOGIN =================
- app.post("/hr-login", (req, res) => {
-  const { email, password } = req.body;
-
-  db.query(
-    "SELECT * FROM hr_users WHERE email=? AND password=?",
-    [email, password],
-    (err, result) => {
-      if (err) return res.status(500).json({ error: "DB Error" });
-
-      if (result.length === 0) {
-        return res.status(401).json({ message: "Invalid Credentials" });
-      }
-
-      res.json({ message: "Login successful" });
-    }
-  );
-});
-
-// ================= START SERVER =================
-const PORT = process.env.PORT || 3000;
-
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});

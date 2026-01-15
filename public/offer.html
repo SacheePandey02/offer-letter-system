@@ -1,24 +1,69 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>HR Dashboard</title>
-  <link rel="stylesheet" href="style.css">
+  <title>Offer Letter | TYROADS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
 
-<div class="login-box">
-  <h2>Create Offer</h2>
+<div class="bg-white p-6 rounded shadow w-full max-w-md">
+  <h2 class="text-2xl font-bold mb-4 text-center">Offer Letter</h2>
 
-  <input id="name" placeholder="Candidate Name" />
-  <input id="email" placeholder="Candidate Email" />
-  <input id="position" placeholder="Position" />
-  <input id="salary" placeholder="Salary" />
+  <div id="offerBox" class="space-y-2 text-sm">
+    <p><b>Name:</b> <span id="name"></span></p>
+    <p><b>Position:</b> <span id="position"></span></p>
+    <p><b>Salary:</b> <span id="salary"></span></p>
+    <p><b>Status:</b> <span id="status" class="font-semibold"></span></p>
+  </div>
 
-  <button onclick="createOffer()">Send Offer</button>
+  <div class="mt-6 flex gap-2">
+    <button onclick="respond('ACCEPTED')"
+      class="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 rounded">
+      Accept
+    </button>
 
-  <p id="msg"></p>
+    <button onclick="respond('REJECTED')"
+      class="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded">
+      Reject
+    </button>
+  </div>
+
+  <p id="msg" class="text-center text-sm mt-4"></p>
 </div>
 
-<script src="script.js"></script>
+<script>
+const params = new URLSearchParams(window.location.search);
+const token = params.get("token");
+
+async function loadOffer() {
+  const res = await fetch(`/offer-details?token=${token}`);
+  const data = await res.json();
+
+  if (!data.success) {
+    document.getElementById("msg").innerText = "Invalid or expired offer.";
+    return;
+  }
+
+  document.getElementById("name").innerText = data.offer.candidate_name;
+  document.getElementById("position").innerText = data.offer.position;
+  document.getElementById("salary").innerText = data.offer.salary;
+  document.getElementById("status").innerText = data.offer.status;
+}
+
+async function respond(status) {
+  const res = await fetch("/offer-action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, status })
+  });
+
+  const data = await res.json();
+  document.getElementById("msg").innerText = data.message;
+  loadOffer();
+}
+
+loadOffer();
+</script>
+
 </body>
 </html>

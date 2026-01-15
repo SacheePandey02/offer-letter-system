@@ -1,22 +1,25 @@
+<!DOCTYPE html>
+<html>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HR Login</title>
-  <link rel="stylesheet" href="style.css"> <!-- Link your CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
-  <div class="auth-container">
-    <div class="auth-card">
-      <h2>HR Login</h2>
 
-      <input type="email" id="email" placeholder="HR Email" />
-      <input type="password" id="password" placeholder="Password" />
+<body class="bg-gray-100 flex items-center justify-center h-screen">
 
-      <button onclick="login()">Login</button>
+<div class="bg-white p-6 rounded shadow w-96">
+  <h2 class="text-2xl font-bold mb-4 text-center">HR Login</h2>
 
-      <p id="msg"></p>
-    </div>
-  </div>
+  <input id="email" class="w-full border p-2 mb-3 rounded" placeholder="Email">
+  <input id="password" type="password" class="w-full border p-2 mb-3 rounded" placeholder="Password">
 
-  <script src="login.js"></script>
+  <button onclick="login()" class="bg-blue-600 text-white w-full py-2 rounded">
+    Login
+  </button>
+
+  <p id="msg" class="text-red-600 text-center mt-2"></p>
+</div>
+
+<script src="login.js"></script>
 </body>
+</html>
