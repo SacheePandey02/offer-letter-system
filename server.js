@@ -8,8 +8,8 @@ const session = require("express-session");
 const { v4: uuidv4 } = require("uuid");
 const bcrypt = require("bcryptjs");
 const path = require("path");
+const generatePDF = require(path.join(__dirname, "utils", "pdfGenerator"));
 
-const generateOfferPDF = require("./utils/pdfGenerator");
 
 const app = express();
 app.use(express.json());
