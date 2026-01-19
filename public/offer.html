@@ -12,11 +12,11 @@
   <div id="offerBox" class="space-y-2 text-sm">
     <p><b>Name:</b> <span id="name"></span></p>
     <p><b>Position:</b> <span id="position"></span></p>
-    <p><b>Salary:</b> <span id="salary"></span></p>
+    <p><b>Salary:</b> ₹<span id="salary"></span></p>
     <p><b>Status:</b> <span id="status" class="font-semibold"></span></p>
   </div>
 
-  <div class="mt-6 flex gap-2">
+  <div id="buttonBox" class="mt-6 flex gap-2">
     <button onclick="respond('ACCEPTED')"
       class="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 rounded">
       Accept
@@ -35,31 +35,92 @@
 const params = new URLSearchParams(window.location.search);
 const token = params.get("token");
 
+console.log("Token from URL:", token);
+
 async function loadOffer() {
-  const res = await fetch(`/offer-details?token=${token}`);
-  const data = await res.json();
+  try {
+    if (!token) {
+      document.getElementById("msg").innerText = "❌ No token provided";
+      document.getElementById("msg").className = "text-red-600 font-semibold";
+      document.getElementById("offerBox").style.display = "none";
+      document.getElementById("buttonBox").style.display = "none";
+      return;
+    }
 
-  if (!data.success) {
-    document.getElementById("msg").innerText = "Invalid or expired offer.";
-    return;
+    const res = await fetch(`/offer-details?token=${token}`);
+    const data = await res.json();
+
+    console.log("API Response:", data);
+
+    if (!data.success) {
+      document.getElementById("msg").innerText = "❌ " + (data.message || "Invalid or expired offer.");
+      document.getElementById("msg").className = "text-red-600 font-semibold";
+      document.getElementById("offerBox").style.display = "none";
+      document.getElementById("buttonBox").style.display = "none";
+      return;
+    }
+
+    // Populate offer details
+    document.getElementById("name").innerText = data.offer.candidate_name;
+    document.getElementById("position").innerText = data.offer.position;
+    document.getElementById("salary").innerText = data.offer.salary;
+    document.getElementById("status").innerText = data.offer.status;
+
+    // Style status based on value
+    const statusEl = document.getElementById("status");
+    if (data.offer.status === "ACCEPTED") {
+      statusEl.className = "font-semibold text-green-600";
+      document.getElementById("buttonBox").style.display = "none";
+      document.getElementById("msg").innerText = "✅ This offer has been accepted";
+      document.getElementById("msg").className = "text-green-600 font-semibold";
+    } else if (data.offer.status === "REJECTED") {
+      statusEl.className = "font-semibold text-red-600";
+      document.getElementById("buttonBox").style.display = "none";
+      document.getElementById("msg").innerText = "❌ This offer has been rejected";
+      document.getElementById("msg").className = "text-red-600 font-semibold";
+    } else {
+      statusEl.className = "font-semibold text-yellow-600";
+    }
+
+  } catch (err) {
+    console.error("Error:", err);
+    document.getElementById("msg").innerText = "❌ Error loading offer. Check console.";
+    document.getElementById("msg").className = "text-red-600 font-semibold";
+    document.getElementById("offerBox").style.display = "none";
+    document.getElementById("buttonBox").style.display = "none";
   }
-
-  document.getElementById("name").innerText = data.offer.candidate_name;
-  document.getElementById("position").innerText = data.offer.position;
-  document.getElementById("salary").innerText = data.offer.salary;
-  document.getElementById("status").innerText = data.offer.status;
 }
 
 async function respond(status) {
-  const res = await fetch("/offer-action", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, status })
-  });
+  try {
+    console.log("Responding with:", status);
 
-  const data = await res.json();
-  document.getElementById("msg").innerText = data.message;
-  loadOffer();
+    const res = await fetch("/offer-action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, status })
+    });
+
+    const data = await res.json();
+    console.log("Response:", data);
+
+    if (res.ok) {
+      document.getElementById("msg").innerText = "✅ " + data.message;
+      document.getElementById("msg").className = "text-green-600 font-semibold";
+      document.getElementById("buttonBox").style.display = "none";
+      
+      // Update status display
+      setTimeout(() => loadOffer(), 500);
+    } else {
+      document.getElementById("msg").innerText = "❌ " + data.message;
+      document.getElementById("msg").className = "text-red-600 font-semibold";
+    }
+
+  } catch (err) {
+    console.error("Error:", err);
+    document.getElementById("msg").innerText = "❌ Server error";
+    document.getElementById("msg").className = "text-red-600 font-semibold";
+  }
 }
 
 loadOffer();

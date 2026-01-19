@@ -45,19 +45,24 @@ const db = mysql.createPool({
 })();
 
 // ================= EMAIL =================
+// ================= EMAIL =================
 const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 587,
-  secure: false,
+  service: 'gmail',
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,
   },
+  tls: {
+    rejectUnauthorized: false
+  }
 });
 
-transporter.verify((err) => {
-  if (err) console.log("❌ Mail server error:", err);
-  else console.log("✅ Mail server ready");
+transporter.verify((err, success) => {
+  if (err) {
+    console.log("❌ Mail server error:", err.message);
+  } else {
+    console.log("✅ Mail server ready");
+  }
 });
 
 // ================= AUTH =================
@@ -106,30 +111,43 @@ app.post("/create-offer", isHR, upload.none(), async (req, res) => {
     const pdfPath = await generateOfferPDF({ name, position, salary });
 
     await transporter.sendMail({
-      from: `"TYROADS HR" <${process.env.EMAIL_USER}>`,
-      to: email,
-      subject: "Offer Letter - TYROADS",
-      html: `
-        <p>Dear ${name},</p>
-        <p>Please find your offer letter attached.</p>
-        <p>To accept or reject your offer, click below:</p>
-
-        <a href="${offerLink}"
-          style="display:inline-block;padding:12px 18px;
-          background:#2563eb;color:white;
-          text-decoration:none;border-radius:6px;">
-          View Offer
-        </a>
-
-        <p><br>Regards,<br>TYROADS HR</p>
-      `,
-      attachments: [
-        {
-          filename: "OfferLetter.pdf",
-          path: pdfPath,
-        },
-      ],
-    });
+  from: `"TYROADS HR" <${process.env.EMAIL_USER}>`,
+  to: email,
+  subject: "Offer Letter - TYROADS",
+  html: `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      <h2>Offer Letter</h2>
+      <p>Dear ${name},</p>
+      <p>Congratulations! We are pleased to offer you the position of <strong>${position}</strong> at TYROADS.</p>
+      <p>Please find your offer letter attached to this email.</p>
+      <p>To accept or reject your offer, please click the button below:</p>
+      
+      <table cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0;">
+        <tr>
+          <td align="center" bgcolor="#2563eb" style="border-radius: 6px;">
+            <a href="${offerLink}" target="_blank" style="display: inline-block; padding: 14px 28px; font-size: 16px; color: #ffffff; text-decoration: none; font-weight: bold;">
+              View Offer
+            </a>
+          </td>
+        </tr>
+      </table>
+      
+      <p style="margin-top: 20px;">Or copy and paste this link in your browser:</p>
+      <p style="word-break: break-all; color: #2563eb;">${offerLink}</p>
+      
+      <p style="margin-top: 30px;">
+        Best regards,<br>
+        <strong>TYROADS HR Team</strong>
+      </p>
+    </div>
+  `,
+  attachments: [
+    {
+      filename: "OfferLetter.pdf",
+      path: pdfPath,
+    },
+  ],
+});
 
     await db.execute(
       `INSERT INTO offers 
